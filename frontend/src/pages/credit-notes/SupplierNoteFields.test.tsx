@@ -22,4 +22,15 @@ describe('SupplierNoteFields (issue 1831)', () => {
     expect(html).toMatch(new RegExp(`<input id="${id}"[^>]*aria-describedby="${id}-error"`));
     expect(html).toMatch(new RegExp(`<p class="field-error" id="${id}-error" role="alert"[^>]*>${text}</p>`));
   });
+
+  it('keeps the bracketed bill date on one line, so it never breaks after "(16-"', () => {
+    const text = "Date can't be before PINV-2026-002 (16-12-2026).";
+    const html = renderToStaticMarkup(<SupplierNoteFields {...props} errors={{ date: text }} />);
+    expect(html).toContain('PINV-2026-002 <span style="white-space:nowrap">(16-12-2026).</span></p>');
+  });
+
+  it('leaves an error with no date in it as plain text', () => {
+    const html = renderToStaticMarkup(<SupplierNoteFields {...props} errors={{ date: "Date can't be in the future." }} />);
+    expect(html).not.toContain('nowrap');
+  });
 });
