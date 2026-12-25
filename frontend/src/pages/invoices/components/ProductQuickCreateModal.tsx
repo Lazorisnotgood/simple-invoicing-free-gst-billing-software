@@ -113,6 +113,12 @@ export function productFormOnOpen(form: ProductFormState, countsStockByDefault: 
   return { ...form, maintain_inventory: countsStockByDefault || form.track_serials };
 }
 
+/** Apply a late stock default without overwriting fields or an explicit choice. */
+export function productFormWithLoadedStockDefault(form: ProductFormState, countsStockByDefault: boolean, controlsTouched: boolean): ProductFormState {
+  if (!countsStockByDefault || controlsTouched || form.maintain_inventory) return form;
+  return { ...form, maintain_inventory: true };
+}
+
 /**
  * The sheet opened from a bill line starts with what the line already has: the
  * typed name and, since #1297, the price typed on the line. An empty name
@@ -147,6 +153,7 @@ export default function ProductQuickCreateModal({ countsStockByDefault, showSeri
   const [saveFailed, setSaveFailed] = useState(false);
   // Opens, refused Save presses and give-ups, for issue 1853. Field names only.
   const [tracker] = useState(() => createProductFormTracker());
+  const stockControlsTouched = useRef(false);
 
   useEffect(() => {
     if (showProductCreateModal) {
@@ -172,12 +179,22 @@ export default function ProductQuickCreateModal({ countsStockByDefault, showSeri
       setOpeningStockBadInput(false);
       // An old bill toast ("Choose a product from the list...") must not sit over the form.
       setFeedbackError('');
+      stockControlsTouched.current = false;
       // Opening stock is required for a company that counts stock, so it starts in view.
       setMoreOpen(countsStockByDefault);
       setProductForm((form) => productFormOnOpen(form, countsStockByDefault, showSerialAndDecimalOptions));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showProductCreateModal]);
+
+  // Products may arrive after the form opens. Apply the default only until
+  // the user has changed either stock control, leaving typed fields intact.
+  useEffect(() => {
+    if (!showProductCreateModal) return;
+    const controlsTouched = stockControlsTouched.current;
+    setProductForm((form) => productFormWithLoadedStockDefault(form, countsStockByDefault, controlsTouched));
+    if (countsStockByDefault && !controlsTouched) setMoreOpen(true);
+  }, [showProductCreateModal, countsStockByDefault]);
 
   // The optional fields. Closing never clears them: they live in productForm.
   const [moreOpen, setMoreOpen] = useState(countsStockByDefault);
@@ -423,7 +440,10 @@ export default function ProductQuickCreateModal({ countsStockByDefault, showSeri
             className="link-button link-button--tap product-quick-create__more-toggle"
             aria-expanded={moreOpen}
             aria-controls={MORE_FIELDS_ID}
-            onClick={() => setMoreOpen((open) => !open)}
+            onClick={() => {
+              stockControlsTouched.current = true;
+              setMoreOpen((open) => !open);
+            }}
           >
             {moreOpen ? LESS_FIELDS_LABEL : MORE_FIELDS_LABEL}
           </button>
@@ -503,7 +523,11 @@ export default function ProductQuickCreateModal({ countsStockByDefault, showSeri
                 aria-describedby="modal-product-inventory-hint"
                 checked={productForm.maintain_inventory}
                 disabled={productForm.track_serials}
-                onChange={(event) => setProductForm((current) => ({ ...current, maintain_inventory: event.target.checked }))}
+                onChange={(event) => {
+                  stockControlsTouched.current = true;
+                  const checked = event.target.checked;
+                  setProductForm((current) => ({ ...current, maintain_inventory: checked }));
+                }}
               />
               Maintain inventory for this product
             </label>

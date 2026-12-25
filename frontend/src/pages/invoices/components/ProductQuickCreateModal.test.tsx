@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import ProductQuickCreateModal, { MORE_FIELDS_LABEL, SerialTrackingHint, missingFieldsLine, productFormFromLine, productFormOnOpen, serialAndDecimalOptionsVisible } from './ProductQuickCreateModal';
+import ProductQuickCreateModal, { MORE_FIELDS_LABEL, SerialTrackingHint, missingFieldsLine, productFormFromLine, productFormOnOpen, productFormWithLoadedStockDefault, serialAndDecimalOptionsVisible } from './ProductQuickCreateModal';
 import { HSN_ALL_ZEROS_ERROR, HSN_FIELD_ERROR, shownHsnError } from '../../catalogue/productFormRules';
 
 /* Server rendering reads a zustand store's initial state, where the dialog is
@@ -52,6 +52,28 @@ describe('ProductQuickCreateModal stock counting (issue 983)', () => {
     expect(stockBox(html)).toContain('checked');
     expect(html).toContain('Starts on because this company already counts stock.');
     expect(html).toMatch(/<input[^>]*id="modal-product-opening-stock"[^>]*required/);
+  });
+});
+
+describe('stock defaults arriving after the sheet opens (issue 1929)', () => {
+  const typed = { name: 'Tea', sku: '', hsn_sac: '', price: '25', gst_rate: '5', unit: 'Pieces', allow_decimal: false, maintain_inventory: false, track_serials: false, initial_quantity: '' };
+
+  it('enables stock counting without changing the fields already entered', () => {
+    expect(productFormWithLoadedStockDefault(typed, true, false)).toEqual({ ...typed, maintain_inventory: true });
+    expect(typed.maintain_inventory).toBe(false);
+  });
+
+  it('leaves the form alone when stock is not counted or either control was touched', () => {
+    expect(productFormWithLoadedStockDefault(typed, false, false)).toBe(typed);
+    expect(productFormWithLoadedStockDefault(typed, true, true)).toBe(typed);
+    const optedIn = { ...typed, maintain_inventory: true };
+    expect(productFormWithLoadedStockDefault(optedIn, true, true)).toBe(optedIn);
+  });
+
+  it('rechecks the default when products load and tracks both controls', () => {
+    expect(modalSource).toMatch(/productFormWithLoadedStockDefault\(form, countsStockByDefault, controlsTouched\)[\s\S]*?\[showProductCreateModal, countsStockByDefault\]/);
+    expect(modalSource).toMatch(/if \(countsStockByDefault && !controlsTouched\) setMoreOpen\(true\)/);
+    expect(modalSource).toMatch(/id="modal-product-maintain-inventory"[\s\S]*?onChange=\{\(event\) => \{\s*stockControlsTouched\.current = true;/);
   });
 });
 
@@ -258,7 +280,7 @@ describe('More: HSN code, unit, stock (issue 1912)', () => {
     const html = renderOpenModal(false);
     expect(html).toContain('id="modal-product-hsn-sac"');
     expect(html).toContain('id="modal-product-sku"');
-    expect(modalSource).toMatch(/onClick=\{\(\) => setMoreOpen\(\(open\) => !open\)\}/);
+    expect(modalSource).toMatch(/onClick=\{\(\) => \{\s*stockControlsTouched\.current = true;\s*setMoreOpen\(\(open\) => !open\);/);
   });
 
   it('opens by itself when a hidden field is refused', () => {
