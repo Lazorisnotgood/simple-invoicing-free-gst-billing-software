@@ -1,8 +1,11 @@
+// @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import ProductQuickCreateModal, { MORE_FIELDS_LABEL, SerialTrackingHint, missingFieldsLine, productFormFromLine, productFormOnOpen, productFormWithLoadedStockDefault, serialAndDecimalOptionsVisible } from './ProductQuickCreateModal';
 import { HSN_ALL_ZEROS_ERROR, HSN_FIELD_ERROR, shownHsnError } from '../../catalogue/productFormRules';
 
@@ -16,6 +19,7 @@ vi.mock('../../../store/useInvoiceComposerStore', () => {
     setFeedbackSuccess: () => {},
     productCreateName: '',
     productCreatePrice: '',
+    productCreateLineId: null,
     setCreatedProduct: () => {},
   };
   return {
@@ -70,10 +74,76 @@ describe('stock defaults arriving after the sheet opens (issue 1929)', () => {
     expect(productFormWithLoadedStockDefault(optedIn, true, true)).toBe(optedIn);
   });
 
-  it('rechecks the default when products load and tracks both controls', () => {
-    expect(modalSource).toMatch(/productFormWithLoadedStockDefault\(form, countsStockByDefault, controlsTouched\)[\s\S]*?\[showProductCreateModal, countsStockByDefault\]/);
-    expect(modalSource).toMatch(/if \(countsStockByDefault && !controlsTouched\) setMoreOpen\(true\)/);
-    expect(modalSource).toMatch(/id="modal-product-maintain-inventory"[\s\S]*?onChange=\{\(event\) => \{\s*stockControlsTouched\.current = true;/);
+});
+
+describe('the open modal when the stock default arrives', () => {
+  let root: Root | undefined;
+  let host: HTMLDivElement | undefined;
+  let client: QueryClient | undefined;
+
+  function render(countsStockByDefault: boolean) {
+    if (!root) {
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+      host = document.createElement('div');
+      document.body.appendChild(host);
+      root = createRoot(host);
+      client = new QueryClient();
+    }
+    act(() => root!.render(
+      <QueryClientProvider client={client!}>
+        <ProductQuickCreateModal countsStockByDefault={countsStockByDefault} showSerialAndDecimalOptions />
+      </QueryClientProvider>,
+    ));
+  }
+
+  function controls() {
+    const inventory = host!.querySelector<HTMLInputElement>('#modal-product-maintain-inventory')!;
+    const more = host!.querySelector<HTMLButtonElement>('.product-quick-create__more-toggle')!;
+    return { inventory, more };
+  }
+
+  afterEach(() => {
+    if (root) act(() => root!.unmount());
+    host?.remove();
+    client?.clear();
+    vi.unstubAllGlobals();
+    root = undefined;
+    host = undefined;
+    client = undefined;
+  });
+
+  it('checks inventory and opens More when an untouched form receives the default', () => {
+    render(false);
+    expect(controls().inventory.checked).toBe(false);
+    expect(controls().more.getAttribute('aria-expanded')).toBe('false');
+
+    render(true);
+    expect(controls().inventory.checked).toBe(true);
+    expect(controls().more.getAttribute('aria-expanded')).toBe('true');
+    expect(host!.querySelector('#modal-product-opening-stock')).not.toBeNull();
+  });
+
+  it('preserves an explicit untick when the default arrives', () => {
+    render(false);
+    act(() => controls().more.click());
+    act(() => controls().inventory.click());
+    expect(controls().inventory.checked).toBe(true);
+    act(() => controls().inventory.click());
+
+    render(true);
+    expect(controls().inventory.checked).toBe(false);
+    expect(controls().more.getAttribute('aria-expanded')).toBe('true');
+    expect(host!.querySelector('#modal-product-opening-stock')).toBeNull();
+  });
+
+  it('preserves a closed More section when the default arrives', () => {
+    render(false);
+    act(() => controls().more.click());
+    act(() => controls().more.click());
+
+    render(true);
+    expect(controls().inventory.checked).toBe(false);
+    expect(controls().more.getAttribute('aria-expanded')).toBe('false');
   });
 });
 
@@ -205,7 +275,7 @@ describe('ProductQuickCreateModal HSN field (issue 1525)', () => {
 });
 
 /* No DOM here, so the skip button's wiring is read from the source (#1440, Vikram's review on #1441). */
-const modalSource = readFileSync(fileURLToPath(new URL('./ProductQuickCreateModal.tsx', import.meta.url)), 'utf8');
+const modalSource = readFileSync(resolve(process.cwd(), 'src/pages/invoices/components/ProductQuickCreateModal.tsx'), 'utf8');
 
 describe('Save without HSN code sends a blank code (issue 1440)', () => {
   it('saves with an empty code instead of the refused one', () => {
